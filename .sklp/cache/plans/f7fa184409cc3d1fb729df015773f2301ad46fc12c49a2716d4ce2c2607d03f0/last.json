@@ -1,0 +1,14 @@
+{
+  "plan_key": "f7fa184409cc3d1fb729df015773f2301ad46fc12c49a2716d4ce2c2607d03f0",
+  "created_at": "2026-12-18T06:59:24.563072106Z",
+  "steps": [
+    {
+      "name": "gitleaks",
+      "status": "passed"
+    },
+    {
+      "name": "go",
+      "status": "passed"
+    }
+  ]
+}

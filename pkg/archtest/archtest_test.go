@@ -51,7 +51,7 @@ func TestFoldersWithoutGoAndSkippedOnesAreNotContexts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"bad", "good", "relay"}; !slices.Equal(c.contexts, want) {
+	if want := []string{"bad", "good", "handrolled", "relay"}; !slices.Equal(c.contexts, want) {
 		t.Fatalf("contexts = %v, want %v", c.contexts, want)
 	}
 }
@@ -68,7 +68,7 @@ func TestTheModuleComesFromGoMod(t *testing.T) {
 
 func TestLegacyOnlyShrinks(t *testing.T) {
 	cfg := fixture
-	cfg.Legacy = map[string][]Rule{"bad": Rules}
+	cfg.Legacy = map[string][]Rule{"bad": Rules, "handrolled": {Repository}}
 	failures, err := run(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestLegacyOnlyShrinks(t *testing.T) {
 		t.Fatalf("a context listed for every rule it breaks should pass: %v", failures)
 	}
 
-	cfg.Legacy = map[string][]Rule{"bad": Rules, "good": {Outbox}}
+	cfg.Legacy = map[string][]Rule{"bad": Rules, "handrolled": {Repository}, "good": {Outbox}}
 	failures, _ = run(cfg)
 	if len(failures) != 1 || !strings.Contains(failures[0], `delete it from Legacy["good"]`) {
 		t.Fatalf("a legacy entry the context no longer breaks should fail: %v", failures)
@@ -118,5 +118,13 @@ func TestAFailureTellsHowToFix(t *testing.T) {
 		return strings.Contains(f, "var _ cqrs.TypedCommandHandler[Command, Result] = (*Handler)(nil)")
 	}) {
 		t.Fatalf("no failure gives the assertion to write: %v", failures)
+	}
+}
+
+func TestAHandWrittenRepositoryBreaksOnlyTheRepositoryRule(t *testing.T) {
+	broken := rulesBroken(t, fixture)["handrolled"]
+	if !slices.Equal(broken, []Rule{Repository}) {
+		found, _ := Check(Config{Dir: fixture.Dir, Skip: fixture.Skip, NoAggregate: fixture.NoAggregate, Only: []string{"handrolled"}})
+		t.Fatalf("handrolled breaks %v, want only repository: %v", broken, found)
 	}
 }

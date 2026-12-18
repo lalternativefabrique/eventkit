@@ -330,11 +330,16 @@ func (c *core) checkContext(ctx string, files []*file) []Violation {
 	if !owns {
 		return out
 	}
-	aggregate, embeds, repo, outbox := false, false, false, false
+	aggregate, embeds, repo, store, outbox := false, false, false, false, false
+	repoPkgs := c.cfg.RepositoryPackages
+	if len(repoPkgs) == 0 {
+		repoPkgs = []string{eventkit + "pgstate"}
+	}
 	outboxPkgs := c.cfg.OutboxPackages
 	if len(outboxPkgs) == 0 {
 		outboxPkgs = []string{eventkit + "outbox"}
 	}
+	outboxPkgs = append(slices.Clone(outboxPkgs), repoPkgs...)
 	for _, f := range files {
 		switch f.layer {
 		case "domain":
@@ -346,6 +351,7 @@ func (c *core) checkContext(ctx string, files []*file) []Violation {
 			for _, a := range f.asserts {
 				repo = repo || a.pkg == own+"/domain"
 			}
+			store = store || len(f.importsAny(repoPkgs...)) > 0
 			outbox = outbox || len(f.importsAny(outboxPkgs...)) > 0
 		}
 	}
@@ -357,6 +363,9 @@ func (c *core) checkContext(ctx string, files []*file) []Violation {
 	}
 	if !repo {
 		add(Repository, "no `var _ domain.<Interface> = (*X)(nil)` in infrastructure/")
+	}
+	if !store {
+		add(Repository, "no file in infrastructure/ imports %s", strings.Join(repoPkgs, " or "))
 	}
 	if !outbox {
 		add(Outbox, "no file in infrastructure/ imports %s", strings.Join(outboxPkgs, " or "))
