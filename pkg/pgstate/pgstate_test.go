@@ -16,11 +16,13 @@ func TestQueriesCheckTheLoadedVersion(t *testing.T) {
 	sel, ins, upd, out := queries("app.tasks", []string{"title", "done"}, options{
 		idColumn: "id", versionColumn: "version", outboxTable: "outbox_events",
 	})
+	_, _, _, withHeaders := queries("t", []string{"c"}, options{idColumn: "id", versionColumn: "version", outboxTable: "outbox_events", headers: func(context.Context) map[string]string { return nil }})
 	for got, want := range map[string]string{
-		sel: `SELECT "title", "done", "version" FROM "app"."tasks" WHERE "id" = $1`,
-		ins: `INSERT INTO "app"."tasks" ("id", "title", "done", "version") VALUES ($1, $2, $3, $4)`,
-		upd: `UPDATE "app"."tasks" SET "title" = $3, "done" = $4, "version" = $5 WHERE "id" = $1 AND "version" = $2`,
-		out: `INSERT INTO "outbox_events" (topic, ordering_key, payload, trace_headers) VALUES ($1, $2, $3, $4)`,
+		sel:         `SELECT "title", "done", "version" FROM "app"."tasks" WHERE "id" = $1`,
+		ins:         `INSERT INTO "app"."tasks" ("id", "title", "done", "version") VALUES ($1, $2, $3, $4)`,
+		upd:         `UPDATE "app"."tasks" SET "title" = $3, "done" = $4, "version" = $5 WHERE "id" = $1 AND "version" = $2`,
+		out:         `INSERT INTO "outbox_events" (topic, ordering_key, payload) VALUES ($1, $2, $3)`,
+		withHeaders: `INSERT INTO "outbox_events" (topic, ordering_key, payload, trace_headers) VALUES ($1, $2, $3, $4)`,
 	} {
 		if got != want {
 			t.Errorf("\n got %s\nwant %s", got, want)

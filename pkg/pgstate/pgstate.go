@@ -193,18 +193,20 @@ func (s *Store[ID, A]) SaveTx(ctx context.Context, tx pgx.Tx, a A) error {
 			return err
 		}
 	}
-	var headers any
+	args := func(topic, key string, payload []byte) []any { return []any{topic, key, payload} }
 	if s.o.headers != nil {
+		var headers any
 		if h := s.o.headers(ctx); len(h) > 0 {
 			headers = h
 		}
+		args = func(topic, key string, payload []byte) []any { return []any{topic, key, payload, headers} }
 	}
 	for _, env := range events {
 		payload, err := json.Marshal(env)
 		if err != nil {
 			return fmt.Errorf("pgstate: encode %s: %w", env.EventType, err)
 		}
-		if _, err := tx.Exec(ctx, s.outboxQ, s.o.topic(env.EventType), env.EventID, payload, headers); err != nil {
+		if _, err := tx.Exec(ctx, s.outboxQ, args(s.o.topic(env.EventType), env.EventID, payload)...); err != nil {
 			return err
 		}
 	}
@@ -235,8 +237,11 @@ func queries(table string, columns []string, o options) (selectQ, insertQ, updat
 	sets[len(cols)] = fmt.Sprintf("%s = $%d", version, len(cols)+3)
 	updateQ = fmt.Sprintf("UPDATE %s SET %s WHERE %s = $1 AND %s = $2", t, strings.Join(sets, ", "), id, version)
 
-	outboxQ = fmt.Sprintf("INSERT INTO %s (topic, ordering_key, payload, trace_headers) VALUES ($1, $2, $3, $4)",
-		identifier(o.outboxTable))
+	if o.headers != nil {
+		outboxQ = fmt.Sprintf("INSERT INTO %s (topic, ordering_key, payload, trace_headers) VALUES ($1, $2, $3, $4)", identifier(o.outboxTable))
+	} else {
+		outboxQ = fmt.Sprintf("INSERT INTO %s (topic, ordering_key, payload) VALUES ($1, $2, $3)", identifier(o.outboxTable))
+	}
 	return selectQ, insertQ, updateQ, outboxQ
 }
 
