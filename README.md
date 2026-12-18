@@ -21,7 +21,8 @@ pkg/
 ├── outbox/             # transactional outbox: Store interface + Relay + in-mem impl
 ├── projection/         # event-store projections: Projector + Manager + Checkpoints (mem + NATS KV)
 ├── processmanager/     # event-driven process manager: Definition + Engine + State (mem + NATS KV)
-└── logger/             # Logger interface + slog adapter + Nop
+├── logger/             # Logger interface + slog adapter + Nop
+└── archtest/           # architecture test for a core built on eventkit: contexts, handlers, aggregates, outbox
 examples/
 ├── banking/            # DI + DDD + EventStore + CQRS + obs
 └── orders/             # everything above + outbox + projection + process manager
