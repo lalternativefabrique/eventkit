@@ -13,7 +13,7 @@ import (
 )
 
 const schema = `
-DROP TABLE IF EXISTS tasks, outbox_events;
+DROP TABLE IF EXISTS task_notes, tasks, outbox_events CASCADE;
 CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, done BOOLEAN NOT NULL, version INTEGER NOT NULL);
 CREATE TABLE outbox_events (
     id BIGSERIAL PRIMARY KEY, topic TEXT NOT NULL, ordering_key TEXT, payload JSONB NOT NULL,
