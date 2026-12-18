@@ -19,6 +19,7 @@ pkg/
 │   ├── prom/           # opt-in Prometheus Meter
 │   └── otelobs/        # opt-in OpenTelemetry Tracer
 ├── outbox/             # transactional outbox: Store interface + Relay + in-mem impl
+├── pgstate/            # opt-in module: an aggregate stored as one Postgres row, version-checked, with its events in the outbox
 ├── projection/         # event-store projections: Projector + Manager + Checkpoints (mem + NATS KV)
 ├── processmanager/     # event-driven process manager: Definition + Engine + State (mem + NATS KV)
 ├── logger/             # Logger interface + slog adapter + Nop
