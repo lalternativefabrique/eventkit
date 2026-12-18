@@ -3,18 +3,17 @@ package infrastructure
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/google/uuid"
 
-	"github.com/lalternativefabrique/eventkit/pkg/outbox"
+	"github.com/lalternativefabrique/eventkit/pkg/pgstate"
 
 	"example.com/core/good/domain"
 )
 
-type PostgresRepository struct {
-	pool *pgxpool.Pool
-	box  outbox.LeaseStore
+type Repository struct {
+	store *pgstate.Store[uuid.UUID, *domain.Task]
 }
 
-var _ domain.Repository = (*PostgresRepository)(nil)
+var _ domain.Repository = (*Repository)(nil)
 
-func (r *PostgresRepository) Save(ctx context.Context, t *domain.Task) error { return nil }
+func (r *Repository) Save(ctx context.Context, t *domain.Task) error { return r.store.Save(ctx, t) }

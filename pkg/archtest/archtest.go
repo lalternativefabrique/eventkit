@@ -56,10 +56,11 @@ var hints = map[Rule]string{
 		"it never calls a handler's Handle itself",
 	Aggregate: "domain/ declares the aggregate as a struct embedding eventkit's ddd.BaseAggregateRoot and proves it with " +
 		"`var _ ddd.AggregateRoot[uuid.UUID] = (*<Name>)(nil)`",
-	Repository: "infrastructure/ implements the domain's Repository and proves it with " +
-		"`var _ domain.Repository = (*PostgresRepository)(nil)`",
-	Outbox: "the repository's Save enqueues the aggregate's Uncommitted() events through eventkit/pkg/outbox " +
-		"in the same transaction as the state",
+	Repository: "infrastructure/ implements the domain's Repository on eventkit's pkg/pgstate (a pgstate.Store over the " +
+		"aggregate's table: version check and outbox in one transaction) and proves it with " +
+		"`var _ domain.Repository = (*Repository)(nil)`",
+	Outbox: "the aggregate's Uncommitted() events reach the outbox in the transaction that saves the state: " +
+		"pgstate.Store does it; a repository not on pgstate enqueues them through eventkit/pkg/outbox",
 	Behaviour: "the context is specified by Gherkin scenarios in a .feature file (application/<context>.feature) " +
 		"run by godog from a <context>_feature_test.go, through the routes, cqrs, the handler, the aggregate " +
 		"and an in-memory repository",
@@ -83,8 +84,11 @@ type Config struct {
 	// context no longer breaks fails, so the list only shrinks.
 	Legacy map[string][]Rule
 	// OutboxPackages are the import paths that count as the outbox.
-	// Defaults to eventkit's pkg/outbox.
+	// Defaults to eventkit's pkg/outbox; the RepositoryPackages count too.
 	OutboxPackages []string
+	// RepositoryPackages are the import paths a repository must build on.
+	// Defaults to eventkit's pkg/pgstate.
+	RepositoryPackages []string
 	// Only restricts the check to these contexts. The ARCHTEST_ONLY
 	// environment variable, comma-separated, overrides it.
 	Only []string
