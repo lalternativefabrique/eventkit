@@ -29,6 +29,7 @@ var (
 	}
 	majorVersion     = regexp.MustCompile(`^v[0-9]+$`)
 	conventionalDirs = []string{"pkg", "internal", "cmd"}
+	scenarioLine     = regexp.MustCompile(`(?m)^\s*Scenario( Outline)?:`)
 )
 
 type assertion struct{ pkg, name string }
@@ -97,6 +98,7 @@ func (c *core) violations() ([]Violation, error) {
 			return nil, err
 		}
 		out = append(out, c.checkContext(ctx, files)...)
+		out = append(out, checkBehaviour(ctx, filepath.Join(c.dir, ctx))...)
 	}
 	return out, nil
 }
@@ -495,6 +497,44 @@ func concat(lists ...[]string) []string {
 	var out []string
 	for _, l := range lists {
 		out = append(out, l...)
+	}
+	return out
+}
+
+func checkBehaviour(ctx, root string) []Violation {
+	scenarios, runner := false, false
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p != root && ignoredDir(d.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		switch {
+		case strings.HasSuffix(p, ".feature") && !scenarios:
+			data, err := os.ReadFile(p)
+			scenarios = err == nil && scenarioLine.Match(data)
+		case strings.HasSuffix(p, "_test.go") && !runner:
+			f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.ImportsOnly)
+			if err != nil {
+				return nil
+			}
+			for _, imp := range f.Imports {
+				path, _ := strconv.Unquote(imp.Path.Value)
+				runner = runner || path == "github.com/cucumber/godog" || strings.HasPrefix(path, "github.com/cucumber/godog/")
+			}
+		}
+		return nil
+	})
+	var out []Violation
+	if !scenarios {
+		out = append(out, Violation{Context: ctx, Rule: Behaviour, Detail: "no .feature file holds a Scenario"})
+	}
+	if !runner {
+		out = append(out, Violation{Context: ctx, Rule: Behaviour, Detail: "no _test.go imports github.com/cucumber/godog"})
 	}
 	return out
 }

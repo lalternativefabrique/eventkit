@@ -31,10 +31,11 @@ const (
 	Aggregate    Rule = "aggregate"
 	Repository   Rule = "repository"
 	Outbox       Rule = "outbox"
+	Behaviour    Rule = "behaviour"
 )
 
 // Rules lists every rule, in the order failures are reported.
-var Rules = []Rule{Layout, Layers, CrossContext, NATS, Handler, Dispatch, Aggregate, Repository, Outbox}
+var Rules = []Rule{Layout, Layers, CrossContext, NATS, Handler, Dispatch, Aggregate, Repository, Outbox, Behaviour}
 
 var hints = map[Rule]string{
 	Layout: "a context holds domain/ (aggregate, invariants, Repository interface), application/<use_case>/ " +
@@ -59,6 +60,9 @@ var hints = map[Rule]string{
 		"`var _ domain.Repository = (*PostgresRepository)(nil)`",
 	Outbox: "the repository's Save enqueues the aggregate's Uncommitted() events through eventkit/pkg/outbox " +
 		"in the same transaction as the state",
+	Behaviour: "the context is specified by Gherkin scenarios in a .feature file (application/<context>.feature) " +
+		"run by godog from a <context>_feature_test.go, through the routes, cqrs, the handler, the aggregate " +
+		"and an in-memory repository",
 }
 
 // Config describes the core to check. The zero value checks the current
