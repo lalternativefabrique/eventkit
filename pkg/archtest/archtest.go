@@ -32,10 +32,11 @@ const (
 	Repository   Rule = "repository"
 	Outbox       Rule = "outbox"
 	Behaviour    Rule = "behaviour"
+	Scenario     Rule = "scenario"
 )
 
 // Rules lists every rule, in the order failures are reported.
-var Rules = []Rule{Layout, Layers, CrossContext, NATS, Handler, Dispatch, Aggregate, Repository, Outbox, Behaviour}
+var Rules = []Rule{Layout, Layers, CrossContext, NATS, Handler, Dispatch, Aggregate, Repository, Outbox, Behaviour, Scenario}
 
 var hints = map[Rule]string{
 	Layout: "a context holds domain/ (aggregate, invariants, Repository interface), application/<use_case>/ " +
@@ -64,6 +65,9 @@ var hints = map[Rule]string{
 	Behaviour: "the context is specified by Gherkin scenarios in a .feature file (application/<context>.feature) " +
 		"run by godog from a <context>_feature_test.go, through the routes, cqrs, the handler, the aggregate " +
 		"and an in-memory repository",
+	Scenario: "each application handler (command, query or event) has at least one Gherkin scenario of its own, " +
+		"tagged with its folder's name on the line above it (`@create_task`), run from the route or the event " +
+		"down to an in-memory repository",
 }
 
 // Config describes the core to check. The zero value checks the current

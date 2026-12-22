@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -99,6 +100,7 @@ func (c *core) violations() ([]Violation, error) {
 		}
 		out = append(out, c.checkContext(ctx, files)...)
 		out = append(out, checkBehaviour(ctx, filepath.Join(c.dir, ctx))...)
+		out = append(out, checkScenarios(ctx, filepath.Join(c.dir, ctx), files)...)
 	}
 	return out, nil
 }
@@ -431,6 +433,92 @@ func (c *core) otherContext(ctx, p string) (other, rest string, ok bool) {
 		return "", "", false
 	}
 	return other, rest, true
+}
+
+// handlerNames maps each application handler's name to where it lives: its
+// folder's name, or its file's when event handlers share one folder.
+func handlerNames(files []*file) map[string]string {
+	out := map[string]string{}
+	for _, f := range files {
+		parts := strings.Split(f.dir, "/")
+		if f.layer != "application" || len(parts) < 2 {
+			continue
+		}
+		switch events := isEventHandlers(parts[1]); {
+		case events && len(parts) == 2:
+			if f.asserted(eventkit+"consumer", "EventHandler") {
+				out[strings.TrimSuffix(path.Base(f.rel), ".go")] = f.rel
+			}
+		case events && len(parts) == 3, !events && len(parts) == 2:
+			out[path.Base(f.dir)] = f.dir + "/"
+		}
+	}
+	return out
+}
+
+func checkScenarios(ctx, root string, files []*file) []Violation {
+	tags := map[string]bool{}
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p != root && ignoredDir(d.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(p, ".feature") {
+			if data, err := os.ReadFile(p); err == nil {
+				scenarioTags(string(data), tags)
+			}
+		}
+		return nil
+	})
+	var out []Violation
+	handlers := handlerNames(files)
+	for _, name := range slices.Sorted(maps.Keys(handlers)) {
+		if !tags[name] {
+			out = append(out, Violation{Context: ctx, Rule: Scenario, Detail: fmt.Sprintf("no scenario is tagged @%s for %s", name, handlers[name])})
+		}
+	}
+	return out
+}
+
+// scenarioTags collects the tags written on scenarios. A tag on the feature
+// covers every handler at once, so it proves none of them.
+func scenarioTags(feature string, into map[string]bool) {
+	var pending []string
+	docString := ""
+	for _, line := range strings.Split(feature, "\n") {
+		line = strings.TrimSpace(line)
+		if docString != "" {
+			if strings.HasPrefix(line, docString) {
+				docString = ""
+			}
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, `"""`), strings.HasPrefix(line, "```"):
+			docString = line[:3]
+			pending = nil
+		case line == "", strings.HasPrefix(line, "#"):
+		case strings.HasPrefix(line, "@"):
+			for _, field := range strings.Fields(line) {
+				if strings.HasPrefix(field, "#") {
+					break
+				}
+				pending = append(pending, strings.TrimPrefix(field, "@"))
+			}
+		case scenarioLine.MatchString(line):
+			for _, tag := range pending {
+				into[tag] = true
+			}
+			pending = nil
+		default:
+			pending = nil
+		}
+	}
 }
 
 func isEventHandlers(name string) bool {
