@@ -1,6 +1,9 @@
 package archtest
 
 import (
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -126,5 +129,59 @@ func TestAHandWrittenRepositoryBreaksOnlyTheRepositoryRule(t *testing.T) {
 	if !slices.Equal(broken, []Rule{Repository}) {
 		found, _ := Check(Config{Dir: fixture.Dir, Skip: fixture.Skip, NoAggregate: fixture.NoAggregate, Only: []string{"handrolled"}})
 		t.Fatalf("handrolled breaks %v, want only repository: %v", broken, found)
+	}
+}
+
+func TestEachHandlerNeedsAScenarioTaggedWithItsUseCase(t *testing.T) {
+	for name, c := range map[string]struct {
+		feature string
+		missing []string
+	}{
+		"each on its own scenario":          {"@create_task\nScenario: a\n@list_tasks\nScenario: b\n", nil},
+		"an outline, other tags, a comment": {"@slow @create_task\n# why\n\nScenario Outline: a\n@list_tasks # note\nScenario: b\n", nil},
+		"one handler forgotten":             {"@create_task\nScenario: a\nScenario: b\n", []string{"list_tasks"}},
+		"tags on the feature prove none":    {"@create_task @list_tasks\nFeature: f\nScenario: a\n", []string{"create_task", "list_tasks"}},
+		"tags on examples prove none":       {"@create_task\nScenario Outline: a\n@list_tasks\nExamples:\n| x |\nScenario: b\n", []string{"list_tasks"}},
+		"a tag inside a doc string is text": {"@create_task\nScenario: a\n\"\"\"\n@list_tasks\nScenario: b\n\"\"\"\n", []string{"list_tasks"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "x.feature"), []byte(c.feature), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			found := checkScenarios("ctx", dir, []*file{
+				{layer: "application", dir: "application/create_task", rel: "application/create_task/handler.go"},
+				{layer: "application", dir: "application/list_tasks", rel: "application/list_tasks/handler.go"},
+			})
+			var missing []string
+			for _, v := range found {
+				for _, use := range []string{"create_task", "list_tasks"} {
+					if strings.Contains(v.Detail, "@"+use+" ") {
+						missing = append(missing, use)
+					}
+				}
+			}
+			if !slices.Equal(missing, c.missing) {
+				t.Fatalf("missing %v, want %v", missing, c.missing)
+			}
+		})
+	}
+}
+
+func TestEventHandlersAreNamedByTheirFolderOrTheirFile(t *testing.T) {
+	heard := []assertion{{pkg: eventkit + "consumer", name: "EventHandler"}}
+	got := handlerNames([]*file{
+		{layer: "application", dir: "application/event-handlers", rel: "application/event-handlers/reminder_due.go", asserts: heard},
+		{layer: "application", dir: "application/event-handlers", rel: "application/event-handlers/payload.go"},
+		{layer: "application", dir: "application/event-handlers/task_created", rel: "application/event-handlers/task_created/handler.go"},
+		{layer: "application", dir: "application/create_task/prompt", rel: "application/create_task/prompt/text.go"},
+		{layer: "domain", dir: "domain", rel: "domain/task.go"},
+	})
+	want := map[string]string{
+		"reminder_due": "application/event-handlers/reminder_due.go",
+		"task_created": "application/event-handlers/task_created/",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("handlers %v, want %v", got, want)
 	}
 }
