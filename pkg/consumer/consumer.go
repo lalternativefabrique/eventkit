@@ -169,7 +169,13 @@ type Config struct {
 	AckWait time.Duration
 	// BackOff is the staged redelivery schedule. Its length should be >=
 	// the largest MaxDeliver you use. Default: 30s, 60s, 120s.
+	//
+	// A failed message waits these steps only when they are set here. Left to
+	// the default, it comes back at once and the default covers only messages
+	// left unacknowledged.
 	BackOff []time.Duration
+
+	backOffDefaulted bool
 	// MaxAckPending caps unacked in-flight messages. Default: 1000.
 	MaxAckPending int
 	// HeartbeatInterval is how often InProgress() is sent (for concurrent
@@ -218,6 +224,7 @@ func (c *Config) withDefaults() {
 		c.AckWait = 30 * time.Second
 	}
 	if len(c.BackOff) == 0 {
+		c.backOffDefaulted = true
 		c.BackOff = []time.Duration{30 * time.Second, 60 * time.Second, 120 * time.Second}
 	}
 	if c.MaxAckPending == 0 {
@@ -347,7 +354,11 @@ func Start(ctx context.Context, nc *nats.Conn, handler EventHandler, cfg Config)
 					logger.String("subject", msg.Subject()),
 					logger.String("error", err.Error()),
 				)
-				_ = msg.Nak()
+				if wait := nakDelay(msg, backoff, handler.MaxDeliver()); wait > 0 && !cfg.backOffDefaulted {
+					_ = msg.NakWithDelay(wait)
+				} else {
+					_ = msg.Nak()
+				}
 			}
 		}()
 	})
@@ -362,6 +373,19 @@ func Start(ctx context.Context, nc *nats.Conn, handler EventHandler, cfg Config)
 	wg.Wait()
 	log.Info("consumer stopped", logger.String("handler", handler.Name()))
 	return ctx.Err()
+}
+
+// nakDelay is what to ask of JetStream for a failed message to wait its step.
+// BackOff never applies to a plain Nak, which comes back at once. To a delayed
+// one the server adds the step of that try less the first step, so asking for
+// the first step gives each try exactly its own. The last try asks for nothing,
+// so the dead letter is written right away.
+func nakDelay(msg jetstream.Msg, backoff []time.Duration, maxDeliver int) time.Duration {
+	meta, err := msg.Metadata()
+	if err != nil || len(backoff) == 0 || maxDeliver > 0 && meta.NumDelivered >= uint64(maxDeliver) {
+		return 0
+	}
+	return backoff[0]
 }
 
 // Run wraps Start in a reconnect/retry loop: if the consumer drops for any

@@ -270,3 +270,68 @@ func TestIntegration_ProvisionedStreamMissingFails(t *testing.T) {
 	_, serr := js.Stream(context.Background(), cfg.StreamName)
 	assert.ErrorIs(t, serr, jetstream.ErrStreamNotFound, "Start must not create the stream")
 }
+
+func triesOf(t *testing.T, tag string, steps []time.Duration, existing bool) (time.Duration, []time.Time) {
+	t.Helper()
+	nc, cfg, publish := itSetup(t, tag)
+	cfg.BackOff = steps
+	var mu sync.Mutex
+	var tries []time.Time
+	h := &testHandler{name: tag, subject: "itconsumer." + tag, durable: tag + "-consumer", maxDeliv: 4,
+		handleFn: func(context.Context, *nats.Msg) error {
+			mu.Lock()
+			defer mu.Unlock()
+			tries = append(tries, time.Now())
+			return fmt.Errorf("still failing")
+		}}
+	js, err := jetstream.New(nc)
+	require.NoError(t, err)
+	if existing {
+		_, err := js.CreateStream(t.Context(), jetstream.StreamConfig{Name: cfg.StreamName, Subjects: cfg.StreamSubjects})
+		require.NoError(t, err)
+		_, err = js.CreateConsumer(t.Context(), cfg.StreamName, jetstream.ConsumerConfig{Durable: h.durable, FilterSubject: h.subject,
+			AckPolicy: jetstream.AckExplicitPolicy, AckWait: 30 * time.Second, MaxDeliver: 4, MaxAckPending: 1000,
+			BackOff: []time.Duration{30 * time.Second, 60 * time.Second, 120 * time.Second}})
+		require.NoError(t, err)
+	}
+	cancel, wg := runConsumer(nc, h, cfg)
+	defer func() { cancel(); wg.Wait() }()
+	publish(`{"event_id":"w1"}`)
+	var dead time.Time
+	require.Eventually(t, func() bool {
+		st, err := js.Stream(context.Background(), cfg.DLQStreamName)
+		if err != nil {
+			return false
+		}
+		info, err := st.Info(context.Background())
+		dead = time.Now()
+		return err == nil && info.State.Msgs >= 1
+	}, 15*time.Second, 20*time.Millisecond, "no dead letter")
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, tries, 4)
+	for i := 1; i < len(tries); i++ {
+		t.Logf("%s: try %d after %v", tag, i+1, tries[i].Sub(tries[i-1]).Round(time.Millisecond))
+	}
+	t.Logf("%s: dead letter %v after the last try", tag, dead.Sub(tries[3]).Round(time.Millisecond))
+	return dead.Sub(tries[3]), tries
+}
+
+func TestIntegration_AFailedMessageWaitsItsSteps(t *testing.T) {
+	steps := []time.Duration{300 * time.Millisecond, 600 * time.Millisecond, 1200 * time.Millisecond}
+	for tag, existing := range map[string]bool{"waitnew": false, "waitold": true} {
+		t.Run(tag, func(t *testing.T) {
+			dead, tries := triesOf(t, tag, steps, existing)
+			for i, step := range steps {
+				waited := tries[i+1].Sub(tries[i])
+				assert.InDelta(t, step.Seconds(), waited.Seconds(), 0.25, "%s: try %d", tag, i+2)
+			}
+			assert.Less(t, dead, time.Second, "%s: the dead letter waited", tag)
+		})
+	}
+}
+
+func TestIntegration_NoStepsSetMeansNoWait(t *testing.T) {
+	_, tries := triesOf(t, "waitnone", nil, false)
+	assert.Less(t, tries[3].Sub(tries[0]), time.Second)
+}
